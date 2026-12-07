@@ -117,6 +117,11 @@ class Attendance extends BaseController
         error_reporting(0);
         set_time_limit(0);
 
+        // Release the session lock so other tabs of the same user are not
+        // blocked while the machines are being downloaded.
+        $session = session();
+        $session->close();
+
         $machines = $this->AttendanceMachineModel->findAll();
 
         $success = [];
@@ -131,6 +136,9 @@ class Attendance extends BaseController
                 $failed[] = ($machine->name ?? $machine->ip) . ' - ' . $result;
             }
         }
+
+        // Reopen the session before using flashdata for the redirect.
+        $session->start();
 
         return redirect()->to(base_url('attendance/download/0'))
             ->with('success_list', $success)
@@ -155,6 +163,11 @@ class Attendance extends BaseController
     {
         error_reporting(0);
         set_time_limit(0);
+
+        // Release the session lock during the long machine download loop.
+        $session = session();
+        $session->close();
+
         $attendance_machine_id = $this->request->getVar('attendance_machine_id');
         $attendance_machine = $this->AttendanceMachineModel->where('id', $attendance_machine_id)->first();
         $ip = $attendance_machine->ip;
@@ -174,6 +187,8 @@ class Attendance extends BaseController
                 $buffer = $buffer . $Response;
             }
         } else {
+            $session->start();
+
             return redirect()->to(base_url('attendance/download/' . $attendance_machine_id))->with('danger', 'data <strong>Failed!</strong> Machine not connected, check network device');
         }
 
@@ -226,6 +241,8 @@ class Attendance extends BaseController
                 }
             }
         }
+
+        $session->start();
 
         return redirect()->to(base_url('attendance/download/' . $attendance_machine_id))->with('success', 'data <strong>Download</strong> successfully');
     }

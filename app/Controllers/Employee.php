@@ -1366,6 +1366,11 @@ class Employee extends BaseController
     public function schedule_generate()
     {
         set_time_limit(0);
+
+        // Release the session lock during the bulk schedule generation.
+        $session = session();
+        $session->close();
+
         $employee = $this->EmployeeModel->dataEmployeeIndex();
         foreach ($employee as $row) {
             $id = $row->id;
@@ -1400,6 +1405,8 @@ class Employee extends BaseController
                 }
             }
         }
+        $session->start();
+
         return redirect()->to(base_url('employee/schedule'))->with('success', 'data <strong>saved</strong> successfully');
     }
 

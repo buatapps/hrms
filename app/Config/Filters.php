@@ -38,6 +38,7 @@ class Filters extends BaseFilters
         'role'       => \Myth\Auth\Filters\RoleFilter::class,
         'permission' => \Myth\Auth\Filters\PermissionFilter::class,
         'systemauthfilter' => \App\Filters\SystemAuthFilter::class,
+        'slowrequest'   => \App\Filters\SlowRequestFilter::class,
     ];
 
     /**
@@ -76,12 +77,14 @@ class Filters extends BaseFilters
             // 'honeypot',
             // 'csrf',
             // 'invalidchars',
+            'slowrequest',      // reset query counters before anything else runs
             'systemauthfilter', //auth_key
             'login'
         ],
         'after' => [
             // 'honeypot',
             // 'secureheaders',
+            'slowrequest', // logs requests slower than 2s and adds Server-Timing
         ],
     ];
 

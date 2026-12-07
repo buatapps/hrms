@@ -104,29 +104,30 @@
                                 </div>
                                 <button type="submit" class="btn btn-sm btn-primary">Update</button>
 
-                                <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
                                 <script>
-                                    $('#categorySelect').on('change', function() {
-                                        var categoryId = $(this).val();
+                                    document.addEventListener('DOMContentLoaded', function() {
+                                        $('#categorySelect').on('change', function() {
+                                            var categoryId = $(this).val();
 
-                                        if (categoryId) {
-                                            $.ajax({
-                                                url: '<?= base_url('inventory/brand-by-category/') ?>' + categoryId,
-                                                method: 'GET',
-                                                dataType: 'json',
-                                                success: function(response) {
-                                                    $('#brandSelect').empty().append('<option value="">-- Pilih Brand --</option>');
-                                                    $.each(response, function(i, item) {
-                                                        $('#brandSelect').append(`<option value="${item.id}">${item.name}</option>`);
-                                                    });
-                                                },
-                                                error: function() {
-                                                    alert('Gagal memuat brand');
-                                                }
-                                            });
-                                        } else {
-                                            $('#brandSelect').empty().append('<option value="">-- Pilih Brand --</option>');
-                                        }
+                                            if (categoryId) {
+                                                $.ajax({
+                                                    url: '<?= base_url('inventory/brand-by-category/') ?>' + categoryId,
+                                                    method: 'GET',
+                                                    dataType: 'json',
+                                                    success: function(response) {
+                                                        $('#brandSelect').empty().append('<option value="">-- Pilih Brand --</option>');
+                                                        $.each(response, function(i, item) {
+                                                            $('#brandSelect').append(`<option value="${item.id}">${item.name}</option>`);
+                                                        });
+                                                    },
+                                                    error: function() {
+                                                        alert('Gagal memuat brand');
+                                                    }
+                                                });
+                                            } else {
+                                                $('#brandSelect').empty().append('<option value="">-- Pilih Brand --</option>');
+                                            }
+                                        });
                                     });
                                 </script>
                             </div>

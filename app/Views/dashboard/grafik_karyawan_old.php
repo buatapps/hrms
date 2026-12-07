@@ -19,7 +19,7 @@
         <div class="col-xl-12 col-sm-12">
             <div class="card">
                 <div class="card-body">
-                    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+                    <script src="<?= base_url(); ?>assets/vendor/apexcharts/apexcharts.min.js"></script>
                     <h5>Grafik Karyawan</h5>
                     <div id="grafik-karyawan"></div>
                     <script>

@@ -265,9 +265,16 @@ class Digiman extends BaseController
             . ' ' . escapeshellarg($dest)
             . ' 2>&1';
 
+        // Release the session lock while ffmpeg runs (can take minutes), then
+        // reopen it so the caller can still write flash messages.
+        $session = session();
+        $session->close();
+
         $output = [];
         $code   = 0;
         exec($cmd, $output, $code);
+
+        $session->start();
 
         if ($code === 0 && file_exists($dest)) {
             @unlink($source);

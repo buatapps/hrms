@@ -15,7 +15,7 @@ class Email extends BaseConfig
     public string $SMTPUser = 'buatappsbuatapps@gmail.com';
     public string $SMTPPass = 'cfmuqtxpuqdhijyb';
     public int $SMTPPort = 465;
-    public int $SMTPTimeout = 60;
+    public int $SMTPTimeout = 10;
     public bool $SMTPKeepAlive = false;
     /**
      * SMTP Encryption.

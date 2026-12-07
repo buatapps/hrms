@@ -175,28 +175,32 @@
 
 <script>
     // Kita tangkap event submit pada form, bukan klik tombol
-    document.getElementById('form-approve').addEventListener('submit', function(e) {
-        
-        // 1. Hentikan proses pengiriman form sementara
-        e.preventDefault(); 
-        
-        var form = this; // Simpan referensi form
-        
-        Swal.fire({
-            title: 'Konfirmasi',
-            text: "Apakah Anda yakin ingin melakukan approval?",
-            icon: 'question',
-            showCancelButton: true,
-            confirmButtonColor: '#17a2b8',
-            cancelButtonColor: '#d33',
-            confirmButtonText: 'Ya, Lanjut'
-        }).then((result) => {
-            if (result.isConfirmed) {
-                // 2. Jika user klik Yes, baru kita jalankan submit manual
-                form.submit();
-            }
+    var approveForm = document.getElementById('form-approve');
+
+    if (approveForm) {
+        approveForm.addEventListener('submit', function(e) {
+
+            // 1. Hentikan proses pengiriman form sementara
+            e.preventDefault();
+
+            var form = this; // Simpan referensi form
+
+            Swal.fire({
+                title: 'Konfirmasi',
+                text: "Apakah Anda yakin ingin melakukan approval?",
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonColor: '#17a2b8',
+                cancelButtonColor: '#d33',
+                confirmButtonText: 'Ya, Lanjut'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    // 2. Jika user klik Yes, baru kita jalankan submit manual
+                    form.submit();
+                }
+            });
         });
-    });
+    }
 </script>
 <script>
     document.querySelectorAll('.btn-cancel').forEach(button => {

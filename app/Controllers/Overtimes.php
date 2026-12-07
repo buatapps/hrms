@@ -481,29 +481,39 @@ class Overtimes extends BaseController
         $emailService = \Config\Services::email();
 
         foreach ($targetUsers as $user) {
-        $emailService->setTo($user->email);
-        $emailService->setSubject('New Overtime Approval Request');
+            try {
+                // Reset recipients/subject so each approver only receives their
+                // own copy (reusing the service otherwise accumulates To: addresses).
+                $emailService->clear();
+                $emailService->setTo($user->email);
+                $emailService->setSubject('New Overtime Approval Request');
 
-        // Template Email
-        $message = "
-            <h3>Halo, " . $user->username . "</h3>
-            <p>Ada pengajuan lembur baru yang memerlukan persetujuan Anda.</p>
-            <p>Silakan klik link di bawah ini untuk melihat detail pengajuan:</p>
-            <p><a href='" . base_url('overtimes/details/' . $id) . "' style='padding: 10px; background-color: #28a745; color: white; text-decoration: none; border-radius: 5px;'>Lihat Detail Lembur</a></p>
-            <br>
-            <p>Terima kasih.</p>
-        ";
+                // Template Email
+                $message = "
+                    <h3>Halo, " . $user->username . "</h3>
+                    <p>Ada pengajuan lembur baru yang memerlukan persetujuan Anda.</p>
+                    <p>Silakan klik link di bawah ini untuk melihat detail pengajuan:</p>
+                    <p><a href='" . base_url('overtimes/details/' . $id) . "' style='padding: 10px; background-color: #28a745; color: white; text-decoration: none; border-radius: 5px;'>Lihat Detail Lembur</a></p>
+                    <br>
+                    <p>Terima kasih.</p>
+                ";
 
-        $emailService->setMessage($message);
+                $emailService->setMessage($message);
 
-        // Kirim email
-        if ($emailService->send()) {
-            // Berhasil
-        } else {
-            // Log error jika perlu
-            $data = $emailService->printDebugger(['headers']);
+                // Kirim email. A failed SMTP connection must not break the page.
+                if (!$emailService->send()) {
+                    log_message('error', 'Overtime email failed for {email}: {debug}', [
+                        'email' => $user->email,
+                        'debug' => strip_tags((string) $emailService->printDebugger(['headers'])),
+                    ]);
+                }
+            } catch (\Throwable $e) {
+                log_message('error', 'Overtime email exception for {email}: {message}', [
+                    'email'   => $user->email,
+                    'message' => $e->getMessage(),
+                ]);
+            }
         }
-    }
 
         return redirect()->to('/overtimes')->with('success', 'Email berhasil dikirim ke ' . count($targetUsers) . ' ' . $levelName . '(s)');
     }

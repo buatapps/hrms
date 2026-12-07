@@ -1321,14 +1321,20 @@
         // reset cookie dulu
         document.cookie = "downloadDone=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
 
-        // cek tiap 500ms
+        // cek tiap 500ms, tapi jangan biarkan polling berjalan selamanya
+        var attempts = 0;
         const interval = setInterval(() => {
+            attempts++;
+
             if (document.cookie.includes('downloadDone=true')) {
                 overlay.style.display = 'none';
 
                 // hapus cookie lagi
                 document.cookie = "downloadDone=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
 
+                clearInterval(interval);
+            } else if (attempts >= 1200) { // 10 menit
+                overlay.style.display = 'none';
                 clearInterval(interval);
             }
         }, 500);

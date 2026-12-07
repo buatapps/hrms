@@ -34,8 +34,8 @@
     </div>
 </div>
 
-<!-- ApexCharts CDN -->
-<script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+<!-- ApexCharts (local asset) -->
+<script src="<?= base_url(); ?>assets/vendor/apexcharts/apexcharts.min.js"></script>
 <script>
     const options = {
         chart: {

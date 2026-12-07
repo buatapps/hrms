@@ -105,10 +105,15 @@ class AttendanceDownload extends BaseCommand
         $emailService->setSubject($subject);
         $emailService->setMessage($message);
 
-        if ($emailService->send()) {
-            CLI::write("Notification email sent to {$to}", 'green');
-        } else {
-            CLI::write('Notification email FAILED: ' . $emailService->printDebugger(['headers']), 'red');
+        try {
+            if ($emailService->send()) {
+                CLI::write("Notification email sent to {$to}", 'green');
+            } else {
+                CLI::write('Notification email FAILED: ' . $emailService->printDebugger(['headers']), 'red');
+            }
+        } catch (\Throwable $e) {
+            CLI::write('Notification email EXCEPTION: ' . $e->getMessage(), 'red');
+            log_message('error', 'Attendance email exception: ' . $e->getMessage());
         }
     }
 
@@ -161,6 +166,8 @@ class AttendanceDownload extends BaseCommand
 
             $inserted = 0;
 
+            $candidates = [];
+
             foreach ($rows as $data) {
                 $pin = (string)($data->PIN ?? '');
                 $dateTime = (string)($data->DateTime ?? '');
@@ -171,16 +178,21 @@ class AttendanceDownload extends BaseCommand
                 $verified = (string)($data->Verified ?? '0');
                 $status = (string)($data->Status ?? '0');
 
-                if ($attendanceModel->checkData($machine->id, $pin, $dateTime, $verified, $status) != 0) {
-                    continue;
-                }
-
                 $parts = explode(' ', trim($dateTime));
                 if (count($parts) < 2 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $parts[0])) {
                     continue;
                 }
 
-                $attendanceModel->save([
+                $key = $pin . '|' . $dateTime . '|' . $verified . '|' . $status;
+
+                // Ignore duplicates inside the same machine response.
+                if (isset($candidates[$key])) {
+                    continue;
+                }
+
+                $now = date('Y-m-d H:i:s');
+
+                $candidates[$key] = [
                     'attendance_machine_id' => $machine->id,
                     'pin' => $pin,
                     'datetime' => $dateTime,
@@ -188,8 +200,46 @@ class AttendanceDownload extends BaseCommand
                     'time' => $parts[1],
                     'verified' => $verified,
                     'status' => $status,
-                ]);
-                $inserted++;
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+
+            if ($candidates === []) {
+                return ['success' => true, 'message' => 'Success (0 data)', 'inserted' => 0];
+            }
+
+            // Load existing rows once instead of running one SELECT per machine
+            // row. This keeps the cron job cheap when the machine returns a lot
+            // of history (08:15 and 20:30 runs previously caused spikes).
+            $db = \Config\Database::connect();
+            $dates = array_column($candidates, 'datetime');
+
+            $existing = $db->table('attendance')
+                ->select('pin, datetime, verified, status')
+                ->where('attendance_machine_id', $machine->id)
+                ->where('datetime >=', min($dates))
+                ->where('datetime <=', max($dates))
+                ->get()
+                ->getResultArray();
+
+            $existingKeys = [];
+
+            foreach ($existing as $existingRow) {
+                $existingKeys[$existingRow['pin'] . '|' . $existingRow['datetime'] . '|' . $existingRow['verified'] . '|' . $existingRow['status']] = true;
+            }
+
+            $toInsert = [];
+
+            foreach ($candidates as $key => $row) {
+                if (!isset($existingKeys[$key])) {
+                    $toInsert[] = $row;
+                }
+            }
+
+            if ($toInsert !== []) {
+                $db->table('attendance')->insertBatch($toInsert, 100);
+                $inserted = count($toInsert);
             }
 
             return ['success' => true, 'message' => "Success ({$inserted} data)", 'inserted' => $inserted];

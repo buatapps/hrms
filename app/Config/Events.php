@@ -36,6 +36,11 @@ Events::on('pre_system', static function (): void {
         ob_start(static fn ($buffer) => $buffer);
     }
 
+    // Count queries for the slow-request log (works in production too).
+    if (! is_cli()) {
+        Events::on('DBQuery', [\App\Filters\SlowRequestFilter::class, 'recordQuery']);
+    }
+
     /*
      * --------------------------------------------------------------------
      * Debug Toolbar Listeners.

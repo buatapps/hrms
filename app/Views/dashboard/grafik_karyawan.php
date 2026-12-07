@@ -29,7 +29,7 @@
         <div class="col-xl-12 col-sm-12">
             <div class="card">
                 <div class="card-body">
-                    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+                    <script src="<?= base_url(); ?>assets/vendor/apexcharts/apexcharts.min.js"></script>
                     <div style="overflow-x: auto; width: 100%;">
                         <div style="min-width: 2400px;"> <!-- ini ngebantu spacing antar bulan -->
                             <div id="grafik-karyawan"></div>

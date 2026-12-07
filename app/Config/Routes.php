@@ -599,3 +599,7 @@ $routes->group('overtimes', function ($routes) {
     $routes->get('print/(:num)', 'Overtimes::print/$1');
     $routes->get('cancel/(:num)', 'Overtimes::cancel/$1');
 });
+
+// Client-side performance reporting (browser slow/freeze detection)
+$routes->post('diagnostics/client-slow', 'Diagnostics::clientSlow');
+$routes->get('diagnostics/health', 'Diagnostics::health');
