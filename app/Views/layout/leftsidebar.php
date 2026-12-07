@@ -485,6 +485,13 @@
                         </ul>
                     </div>
                 </li>
+
+                <li class="side-nav-item">
+                    <a href="<?= base_url('diagnostics/logs'); ?>" class="side-nav-link">
+                        <i class="uil-chart-line"></i>
+                        <span> Performance </span>
+                    </a>
+                </li>
             <?php endif; ?>
 
         </ul>

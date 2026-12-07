@@ -603,3 +603,8 @@ $routes->group('overtimes', function ($routes) {
 // Client-side performance reporting (browser slow/freeze detection)
 $routes->post('diagnostics/client-slow', 'Diagnostics::clientSlow');
 $routes->get('diagnostics/health', 'Diagnostics::health');
+
+// Superadmin performance log browser
+$routes->get('diagnostics/logs/download', 'Diagnostics::logsDownload');
+$routes->post('diagnostics/logs/clear', 'Diagnostics::logsClear');
+$routes->get('diagnostics/logs', 'Diagnostics::logs');
