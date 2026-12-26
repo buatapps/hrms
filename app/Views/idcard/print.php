@@ -148,7 +148,7 @@ $mirror         = !empty($mirror);
             display: flex;
             align-items: center;
             justify-content: center;
-            gap: 1mm;
+            gap: 0.8mm;
             width: 100%;
             height: 10mm;
             text-align: center;
@@ -174,7 +174,8 @@ $mirror         = !empty($mirror);
         }
 
         .info-karyawan {
-            flex: 1 1 auto;
+            flex: 0 1 auto;
+            width: auto;
             min-width: 0;
             text-align: center;
         }
