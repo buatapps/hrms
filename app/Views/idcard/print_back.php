@@ -37,65 +37,62 @@ $mirror         = !empty($mirror);
             box-sizing: border-box;
         }
 
+        html {
+            margin: 0;
+            padding: 0;
+        }
+
         body {
             margin: 0;
-            padding: 20px 0;
+            padding: 10mm 0;
             background: #f4f6f8;
             font-family: Arial, Helvetica, sans-serif;
             display: flex;
             flex-direction: column;
             align-items: center;
-            gap: 20px;
+            gap: 10mm;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
         }
 
-        body.mirror .id-card {
-            transform: scaleX(-1);
-            -webkit-transform: scaleX(-1);
-            transform-origin: center;
-        }
-
-        .print-sheet {
-            position: relative;
-            width: 210mm;
-            height: 297mm;
-            padding: 10mm;
-            background: #ffffff;
-            display: grid;
-            grid-template-columns: repeat(3, 54mm);
-            grid-template-rows: repeat(3, 86mm);
-            column-gap: 14mm;
-            row-gap: 9.5mm;
-            box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
-            page-break-after: always;
-            break-after: page;
-        }
-
-        .print-sheet:last-child {
-            page-break-after: auto;
-            break-after: auto;
+        /* CR80 / ISO ID-1: 85.6mm x 54mm, satu kartu per halaman */
+        @page {
+            size: 85.6mm 54mm;
+            margin: 0;
         }
 
         .card-wrap {
-            width: 54mm;
-            height: 86mm;
+            flex: 0 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 85.6mm;
+            height: 53.9mm;
+            overflow: hidden;
         }
 
+        /* Desain portrait awal (54mm x 85.6mm) diputar 90 derajat agar muat di CR80 landscape */
         .id-card {
-            position: relative;
+            flex: 0 0 auto;
             width: 54mm;
-            height: 86mm;
+            height: 85.6mm;
+            transform: rotate(90deg);
+            transform-origin: center center;
             background-color: #EBF9FF;
             border-radius: 3mm;
             overflow: hidden;
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-            padding: 12mm 3.5mm 11mm;
+            padding: 13mm 3.5mm 11mm;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
+        }
+
+        body.mirror .id-card {
+            transform: scaleX(-1) rotate(90deg);
+            -webkit-transform: scaleX(-1) rotate(90deg);
         }
 
         .dekorasi-atas {
@@ -126,7 +123,7 @@ $mirror         = !empty($mirror);
         }
 
         .nama-perusahaan {
-            font-size: 5.5pt;
+            font-size: 1.95mm;
             font-weight: 800;
             color: #111111;
             margin: 0 0 1mm;
@@ -134,7 +131,7 @@ $mirror         = !empty($mirror);
         }
 
         .judul-aturan {
-            font-size: 6pt;
+            font-size: 2.1mm;
             font-weight: 800;
             color: #111111;
             margin: 0;
@@ -148,7 +145,7 @@ $mirror         = !empty($mirror);
         }
 
         .daftar-aturan li {
-            font-size: 6.5pt;
+            font-size: 2.3mm;
             line-height: 1.25;
             margin-bottom: 1.4mm;
         }
@@ -159,7 +156,7 @@ $mirror         = !empty($mirror);
 
         .info-alamat {
             text-align: center;
-            font-size: 4.5pt;
+            font-size: 1.6mm;
             color: #111111;
             line-height: 1.25;
             margin-top: 1mm;
@@ -183,11 +180,6 @@ $mirror         = !empty($mirror);
         }
 
         @media print {
-            @page {
-                size: A4 portrait;
-                margin: 0;
-            }
-
             body {
                 margin: 0;
                 padding: 0;
@@ -196,17 +188,12 @@ $mirror         = !empty($mirror);
             }
 
             body.mirror .id-card {
-                transform: scaleX(-1);
-                -webkit-transform: scaleX(-1);
-                transform-origin: center;
-            }
-
-            .print-sheet {
-                margin: 0;
-                box-shadow: none;
+                transform: scaleX(-1) rotate(90deg);
+                -webkit-transform: scaleX(-1) rotate(90deg);
             }
 
             .card-wrap {
+                margin: 0;
                 page-break-inside: avoid;
                 break-inside: avoid;
             }
@@ -218,46 +205,51 @@ $mirror         = !empty($mirror);
         }
     </style>
     <script>
-        window.onload = function() {
-            window.print();
-        };
+        window.addEventListener('load', function () {
+            var images = Array.prototype.slice.call(document.images);
+            Promise.all(images.map(function (img) {
+                if (img.complete) return Promise.resolve();
+                return new Promise(function (resolve) {
+                    img.addEventListener('load', resolve, { once: true });
+                    img.addEventListener('error', resolve, { once: true });
+                });
+            })).then(function () {
+                window.print();
+            });
+        });
     </script>
 </head>
 
 <body class="<?= $mirror ? 'mirror' : ''; ?>">
-    <?php foreach (array_chunk($employees, 9) as $sheet): ?>
-        <div class="print-sheet">
-            <?php foreach ($sheet as $employee): ?>
-                <div class="card-wrap">
-                    <div class="id-card">
-                        <img class="dekorasi-atas" src="<?= esc(base_url('assets/images/print-back-atas.png')) ?>" alt="">
+    <?php foreach ($employees as $employee): ?>
+        <div class="card-wrap">
+            <div class="id-card">
+                <img class="dekorasi-atas" src="<?= esc(base_url('assets/images/print-back-atas.png')) ?>" alt="">
 
-                        <div class="konten-belakang">
-                            <div class="header-aturan">
-                                <p class="nama-perusahaan"><?= esc($nama_perusahaan) ?></p>
-                                <p class="judul-aturan"><?= esc($judul_aturan) ?></p>
-                            </div>
+                <div class="konten-belakang">
+                    <div class="header-aturan">
+                        <p class="nama-perusahaan"><?= esc($nama_perusahaan) ?></p>
+                        <p class="judul-aturan"><?= esc($judul_aturan) ?></p>
+                    </div>
 
-                            <ul class="daftar-aturan">
-                                <?php foreach ($aturan_list as $aturan): ?>
-                                    <li>
-                                        <strong><?= esc($aturan['judul']) ?></strong>
-                                        <?= esc($aturan['isi']) ?>
-                                    </li>
-                                <?php endforeach; ?>
-                            </ul>
+                    <ul class="daftar-aturan">
+                        <?php foreach ($aturan_list as $aturan): ?>
+                            <li>
+                                <strong><?= esc($aturan['judul']) ?></strong>
+                                <?= esc($aturan['isi']) ?>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
 
-                            <div class="info-alamat">
-                                <p><strong>EJIP</strong> Industrial Park Plot 6B-1</p>
-                                <p><?= esc($alamat_baris_2) ?></p>
-                                <p><?= esc($telepon) ?></p>
-                            </div>
-                        </div>
-
-                        <img class="dekorasi-bawah" src="<?= esc(base_url('assets/images/print-back-bawah.png')) ?>" alt="">
+                    <div class="info-alamat">
+                        <p><strong>EJIP</strong> Industrial Park Plot 6B-1</p>
+                        <p><?= esc($alamat_baris_2) ?></p>
+                        <p><?= esc($telepon) ?></p>
                     </div>
                 </div>
-            <?php endforeach; ?>
+
+                <img class="dekorasi-bawah" src="<?= esc(base_url('assets/images/print-back-bawah.png')) ?>" alt="">
+            </div>
         </div>
     <?php endforeach; ?>
 </body>

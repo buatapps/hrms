@@ -19,7 +19,7 @@
         <div class="col-xl-12 col-sm-12">
             <div class="card">
                 <div class="card-body">
-                    <div class="row mb-3">
+                    <div class="row mb-3 d-none">
                         <div class="col-xl-4 col-sm-12">
                             <div class="d-flex flex-wrap gap-2">
                                 <a href="<?= base_url('employee/idcard/print'); ?>" id="print-all-card" class="btn btn-primary" target="_blank"><i class="mdi mdi-printer me-1"></i> Print All Card</a>
