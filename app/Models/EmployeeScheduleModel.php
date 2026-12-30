@@ -20,6 +20,32 @@ class EmployeeScheduleModel extends Model
     protected $updatedField  = 'updated_at';
     protected $deletedField  = 'deleted_at';
 
+    /**
+     * Ambil daftar bulan jadwal per employee_id dalam 1 query (menggantikan
+     * 1 query GROUP BY MONTH(date) per karyawan di view).
+     * Format tiap entri bulan sama seperti lama: "Jan,<br>".
+     */
+    public function getScheduleMonthsMap()
+    {
+        $rows = $this->db->table('employee_schedule')
+            ->select('employee_id, MONTH(date) AS month_num, MIN(date) AS sample_date')
+            ->where('deleted_at', null)
+            ->groupBy('employee_id, MONTH(date)')
+            ->orderBy('employee_id, month_num', 'ASC')
+            ->get()
+            ->getResultObject();
+
+        $map = [];
+        foreach ($rows as $row) {
+            if (!isset($map[$row->employee_id])) {
+                $map[$row->employee_id] = '';
+            }
+            $map[$row->employee_id] .= date('M', strtotime($row->sample_date)) . ',<br>';
+        }
+
+        return $map;
+    }
+
     public function getScheduleEmployee($id, $start_date, $end_date)
     {
         $sql = "SELECT * FROM employee_schedule JOIN working_days ON working_days.id = employee_schedule.working_days_id WHERE date >= '" . $start_date . "' AND date <= '" . $end_date . "' AND employee_id = " . $id . " ";

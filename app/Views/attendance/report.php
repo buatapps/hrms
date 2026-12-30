@@ -216,12 +216,7 @@
 
                                 $info = '-';
                                 if ($key->jam_masuk === null && $key->jam_pulang === null) {
-                                    $absent = \Config\Database::connect()->table('absent')
-                                        ->select('*, absent.id as id')
-                                        ->join('absent_type', 'absent_type.id = absent.absent_type_id')
-                                        ->where('employee_pin', $key->employee_pin)
-                                        ->where("'$date' BETWEEN `date` AND `end_date`", null, false)
-                                        ->get()->getRow();
+                                    $absent = $absentMap[$key->employee_pin] ?? null;
 
                                     if ($absent) {
                                         // $info = $absent->name;

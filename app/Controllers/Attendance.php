@@ -258,6 +258,7 @@ class Attendance extends BaseController
 
         $list_data = $this->AttendanceModel->dataAttendanceEmployee($date, $shift_id, $plant_id, $employee_group_id, $division_id, $status);
         $Countresult = $this->AttendanceModel->summaryAttendance($date);
+        $absentMap = $this->AttendanceModel->getAbsentMapByDate($date);
         // View
         $data = [
             'title' => 'Report Attendance',
@@ -272,7 +273,8 @@ class Attendance extends BaseController
             'division' => $division,
             'shift' => $this->ShiftModel->findAll(),
             'list_data' => $list_data,
-            'result' => $Countresult
+            'result' => $Countresult,
+            'absentMap' => $absentMap
         ];
         return view('attendance/report', $data);
     }
@@ -289,6 +291,7 @@ class Attendance extends BaseController
 
         $list_data = $this->AttendanceModel->dataAttendanceEmployee($date, $shift_id, $plant_id, $employee_group_id, $division_id, $status);
         $Countresult = $this->AttendanceModel->summaryAttendance($date);
+        $absentMap = $this->AttendanceModel->getAbsentMapByDate($date);
         // View
         $data = [
             'title' => 'Report Attendance',
@@ -303,7 +306,8 @@ class Attendance extends BaseController
             'division' => $this->DivisionModel->where(['id' => $division_id])->findAll(),
             'shift' => $this->ShiftModel->findAll(),
             'list_data' => $list_data,
-            'result' => $Countresult
+            'result' => $Countresult,
+            'absentMap' => $absentMap
         ];
         return view('attendance/report', $data);
     }
@@ -322,6 +326,7 @@ class Attendance extends BaseController
 
         $list_data = $this->AttendanceModel
             ->dataAttendanceEmployee($date, $shift_id, $plant_id, $employee_group_id, $division_id, $status);
+        $absentMap = $this->AttendanceModel->getAbsentMapByDate($date);
 
         // ================= HEADER =================
         $sheet->setCellValue('A1', 'No');
@@ -348,11 +353,7 @@ class Attendance extends BaseController
             // Info Absent / Form
             $info = '-';
             if ($key->jam_masuk === null && $key->jam_pulang === null) {
-                $absent = \Config\Database::connect()->table('absent')
-                    ->join('absent_type', 'absent_type.id = absent.absent_type_id')
-                    ->where('employee_pin', $key->employee_pin)
-                    ->where("'$date' BETWEEN `date` AND `end_date`", null, false)
-                    ->get()->getRow();
+                $absent = $absentMap[$key->employee_pin] ?? null;
 
                 if ($absent) {
                     $info = $absent->name;

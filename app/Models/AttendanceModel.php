@@ -46,18 +46,18 @@ class AttendanceModel extends Model
         wh.clock_out,
 
         MIN(CASE
-            WHEN a.time BETWEEN wh.start_scan_in AND wh.end_scan_in
-            THEN a.time END) AS jam_masuk,
+            WHEN a_in.time BETWEEN wh.start_scan_in AND wh.end_scan_in
+            THEN a_in.time END) AS jam_masuk,
 
         MAX(CASE
-            WHEN a.time BETWEEN wh.start_scan_out AND wh.end_scan_out
-            THEN a.time END) AS jam_pulang,
+            WHEN a_out.time BETWEEN wh.start_scan_out AND wh.end_scan_out
+            THEN a_out.time END) AS jam_pulang,
 
         CASE
             WHEN 
-                MIN(CASE WHEN a.time BETWEEN wh.start_scan_in AND wh.end_scan_in THEN a.time END) IS NOT NULL
+                MIN(CASE WHEN a_in.time BETWEEN wh.start_scan_in AND wh.end_scan_in THEN a_in.time END) IS NOT NULL
                 OR
-                MAX(CASE WHEN a.time BETWEEN wh.start_scan_out AND wh.end_scan_out THEN a.time END) IS NOT NULL
+                MAX(CASE WHEN a_out.time BETWEEN wh.start_scan_out AND wh.end_scan_out THEN a_out.time END) IS NOT NULL
             THEN 1 ELSE 0
         END AS hadir_flag
     ");
@@ -72,15 +72,18 @@ class AttendanceModel extends Model
         $builder1->join('working_hours wh', 'wh.id = wd.working_hours_id');
         $builder1->join('shift s', 's.id = wd.shift_id');
 
+        // Split the attendance join into two indexed lookups (pin + date) instead of
+        // one multi-branch OR join, so MySQL uses idx_attendance_pin_date fully.
         $builder1->join(
-            'attendance a',
-            "a.pin = e.employee_pin AND (
-            (a.date = es.date AND a.time BETWEEN wh.start_scan_in AND wh.end_scan_in)
-            OR
-            (wh.clock_out < wh.entry_time AND a.date = DATE_ADD(`es`.`date`, INTERVAL 1 DAY) AND a.time BETWEEN wh.start_scan_out AND wh.end_scan_out)
-            OR
-            (wh.clock_out >= wh.entry_time AND a.date = es.date AND a.time BETWEEN wh.start_scan_out AND wh.end_scan_out)
-        )",
+            'attendance a_in',
+            'a_in.pin = e.employee_pin AND a_in.date = es.date AND a_in.time BETWEEN wh.start_scan_in AND wh.end_scan_in',
+            'left',
+            false
+        );
+
+        $builder1->join(
+            'attendance a_out',
+            'a_out.pin = e.employee_pin AND a_out.date = IF(wh.clock_out < wh.entry_time, DATE_ADD(es.date, INTERVAL 1 DAY), IF(wh.clock_out >= wh.entry_time, es.date, NULL)) AND a_out.time BETWEEN wh.start_scan_out AND wh.end_scan_out',
             'left',
             false
         );
@@ -205,13 +208,13 @@ class AttendanceModel extends Model
             CASE
                 WHEN 
                     MIN(CASE 
-                        WHEN a.time BETWEEN wh.start_scan_in AND wh.end_scan_in 
-                        THEN a.time 
+                        WHEN a_in.time BETWEEN wh.start_scan_in AND wh.end_scan_in 
+                        THEN a_in.time 
                     END) IS NOT NULL
                     OR
                     MAX(CASE 
-                        WHEN a.time BETWEEN wh.start_scan_out AND wh.end_scan_out 
-                        THEN a.time 
+                        WHEN a_out.time BETWEEN wh.start_scan_out AND wh.end_scan_out 
+                        THEN a_out.time 
                     END) IS NOT NULL
                     OR
                     MAX(CASE 
@@ -226,19 +229,15 @@ class AttendanceModel extends Model
         JOIN working_days wd ON wd.id = es.working_days_id
         JOIN working_hours wh ON wh.id = wd.working_hours_id
 
-        LEFT JOIN attendance a 
-            ON a.pin = e.employee_pin
-            AND (
-                (a.date = es.date AND a.time BETWEEN wh.start_scan_in AND wh.end_scan_in)
-                OR
-                (wh.clock_out < wh.entry_time 
-                    AND a.date = DATE_ADD(es.date, INTERVAL 1 DAY) 
-                    AND a.time BETWEEN wh.start_scan_out AND wh.end_scan_out)
-                OR
-                (wh.clock_out >= wh.entry_time 
-                    AND a.date = es.date 
-                    AND a.time BETWEEN wh.start_scan_out AND wh.end_scan_out)
-            )
+        LEFT JOIN attendance a_in 
+            ON a_in.pin = e.employee_pin
+            AND a_in.date = es.date
+            AND a_in.time BETWEEN wh.start_scan_in AND wh.end_scan_in
+
+        LEFT JOIN attendance a_out 
+            ON a_out.pin = e.employee_pin
+            AND a_out.date = IF(wh.clock_out < wh.entry_time, DATE_ADD(es.date, INTERVAL 1 DAY), IF(wh.clock_out >= wh.entry_time, es.date, NULL))
+            AND a_out.time BETWEEN wh.start_scan_out AND wh.end_scan_out
 
         LEFT JOIN absent ab 
             ON ab.employee_id = e.id
@@ -256,6 +255,36 @@ class AttendanceModel extends Model
 ";
 
         return $this->db->query($sql, [$date])->getResultObject();
+    }
+
+    /**
+     * Ambil semua baris absent yang overlap dengan $date dalam 1 query,
+     * lalu map per employee_pin (1 baris pertama per PIN).
+     * Urutan (employee_pin, date, end_date, id) mengikuti urutan index
+     * idx_absent_pin_range yang dipakai getRow() pada query lama tanpa ORDER BY.
+     */
+    public function getAbsentMapByDate($date)
+    {
+        $rows = $this->db->table('absent')
+            ->select('absent.id, absent.employee_pin, absent_type.name')
+            ->join('absent_type', 'absent_type.id = absent.absent_type_id')
+            ->where('date <=', $date)
+            ->where('end_date >=', $date)
+            ->orderBy('absent.employee_pin', 'ASC')
+            ->orderBy('absent.date', 'ASC')
+            ->orderBy('absent.end_date', 'ASC')
+            ->orderBy('absent.id', 'ASC')
+            ->get()
+            ->getResultObject();
+
+        $map = [];
+        foreach ($rows as $row) {
+            if (!isset($map[$row->employee_pin])) {
+                $map[$row->employee_pin] = $row;
+            }
+        }
+
+        return $map;
     }
 
     public function dataAttendanceEmployeeUser($employee_id, $start_date, $end_date)

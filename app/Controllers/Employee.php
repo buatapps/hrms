@@ -1302,8 +1302,9 @@ class Employee extends BaseController
     {
         $division_id = resolveDivisionFilter($this->request->getVar('division_id'));
         $data = [
-            'title'     => 'Schedule',
-            'employee'  => $this->EmployeeModel->dataEmployeeIndex($division_id)
+            'title'          => 'Schedule',
+            'employee'       => $this->EmployeeModel->dataEmployeeIndex($division_id),
+            'scheduleMonths' => $this->EmployeeScheduleModel->getScheduleMonthsMap(),
         ];
 
         return view('employee/schedule', $data);
@@ -1432,6 +1433,8 @@ class Employee extends BaseController
 
     public function save_generate_schedule()
     {
+        set_time_limit(0);
+
         $start_date = $this->request->getVar('start_date');
         $end_date = $this->request->getVar('end_date');
         $plant_id = $this->request->getVar('plant_id');
@@ -1440,36 +1443,140 @@ class Employee extends BaseController
 
         $division_id = resolveDivisionFilter($this->request->getVar('division_id'));
 
-        $employee = $this->EmployeeModel->getEmployeeSchedule($plant_id, $employee_group_id, $division_id);
+        // Release the session lock during schedule generation so other tabs
+        // of the same user are not blocked.
+        $session = session();
+        $session->close();
 
-        foreach ($employee as $row) {
-            $id = $row->id;
-            $employee_pin = $row->employee_pin;
+        try {
+            $employee = $this->EmployeeModel->getEmployeeSchedule($plant_id, $employee_group_id, $division_id);
 
+            $dateList = [];
             $begin = new DateTime($start_date);
             $end   = new DateTime($end_date);
             for ($i = $begin; $i <= $end; $i->modify('+1 day')) {
-                $date = $i->format('Y-m-d');
-                $day = $i->format('l');
-                $check_working_days = $this->EmployeeModel->checkWorkingDays($shift_id, $day);
-                if ($check_working_days != null) {
-                    foreach ($check_working_days as $row) {
-                        $working_days_id = $row->id;
-                        $checkSchedule = $this->EmployeeModel->checkSchedule($employee_pin, $date);
-                        $checkScheduleRowId = $checkSchedule ? $checkSchedule->id : null; // ambil id jika ada, null kalau belum
+                $dateList[$i->format('Y-m-d')] = $i->format('l');
+            }
 
-                        $this->EmployeeScheduleModel->save([
-                            'id' => $checkScheduleRowId, // null = insert, ada id = update
-                            'employee_id' => $id,
-                            'employee_pin' => $employee_pin,
-                            'date' => $date,
-                            'working_days_id' => $working_days_id,
+            $db = db_connect();
+
+            if ($employee !== [] && $dateList !== []) {
+                // Ambil working_days untuk shift ini sekali saja. Jika satu hari punya
+                // >1 baris working_days, loop lama meng-overwrite baris jadwal yang sama
+                // sehingga working_days_id terakhir yang tersimpan.
+                $workingDays = $db->table('working_days')
+                    ->select('id, day')
+                    ->where('shift_id', $shift_id)
+                    ->orderBy('id', 'ASC')
+                    ->get()
+                    ->getResultObject();
+
+                $dayToWorkingDaysId = [];
+                foreach ($workingDays as $wd) {
+                    $dayToWorkingDaysId[$wd->day] = (int)$wd->id;
+                }
+
+                // Hari tanpa working_days pada shift ini tidak disentuh sama sekali.
+                $targetDates = [];
+                foreach ($dateList as $date => $day) {
+                    if (isset($dayToWorkingDaysId[$day])) {
+                        $targetDates[$date] = [
                             'day' => $day,
-                        ]);
+                            'working_days_id' => $dayToWorkingDaysId[$day],
+                        ];
                     }
                 }
-                // jika tidak ada, tidak di add
+
+                if ($targetDates !== []) {
+                    $pins = array_values(array_unique(array_map(fn($row) => (int)$row->employee_pin, $employee)));
+                    $allDates = array_keys($targetDates);
+                    $minDate = min($allDates);
+                    $maxDate = max($allDates);
+
+                    // Prefetch jadwal yang sudah ada (termasuk soft-deleted, karena
+                    // checkSchedule lama tidak memfilter deleted_at). Baris dengan id
+                    // terkecil per (employee_pin, date) adalah yang dikembalikan getRow().
+                    $existingMap = [];
+                    foreach (array_chunk($pins, 500) as $pinChunk) {
+                        $existingRows = $db->table('employee_schedule')
+                            ->select('id, employee_pin, date')
+                            ->whereIn('employee_pin', $pinChunk)
+                            ->where('date >=', $minDate)
+                            ->where('date <=', $maxDate)
+                            ->orderBy('id', 'ASC')
+                            ->get()
+                            ->getResultObject();
+
+                        foreach ($existingRows as $existing) {
+                            $key = $existing->employee_pin . '|' . $existing->date;
+                            if (!isset($existingMap[$key])) {
+                                $existingMap[$key] = (int)$existing->id;
+                            }
+                        }
+                    }
+
+                    // Kondisi akhir per (employee_pin, date). Bila ada >1 baris employee
+                    // dengan employee_pin yang sama, outer loop lama membuat baris employee
+                    // terakhir yang menang mengisi employee_id.
+                    $finalRows = [];
+                    foreach ($employee as $emp) {
+                        foreach ($targetDates as $date => $target) {
+                            $key = $emp->employee_pin . '|' . $date;
+                            $finalRows[$key] = [
+                                'employee_id'     => $emp->id,
+                                'employee_pin'    => $emp->employee_pin,
+                                'date'            => $date,
+                                'working_days_id' => $target['working_days_id'],
+                                'day'             => $target['day'],
+                            ];
+                        }
+                    }
+
+                    $now = date('Y-m-d H:i:s');
+                    $toInsert = [];
+                    $toUpdate = [];
+
+                    foreach ($finalRows as $key => $row) {
+                        if (isset($existingMap[$key])) {
+                            $row['id'] = $existingMap[$key];
+                            $row['updated_at'] = $now;
+                            $toUpdate[] = $row;
+                        } else {
+                            $row['created_at'] = $now;
+                            $row['updated_at'] = $now;
+                            $toInsert[] = $row;
+                        }
+                    }
+
+                    // Satu transaksi untuk seluruh batch agar tidak ada jadwal setengah tersimpan.
+                    $db->resetTransStatus();
+                    $db->transException(true);
+                    $db->transBegin();
+
+                    try {
+                        foreach (array_chunk($toInsert, 500) as $chunk) {
+                            $db->table('employee_schedule')->insertBatch($chunk, 500);
+                        }
+
+                        foreach (array_chunk($toUpdate, 500) as $chunk) {
+                            $db->table('employee_schedule')->updateBatch($chunk, 'id', 500);
+                        }
+
+                        if ($db->transStatus() === false || ! $db->transCommit()) {
+                            throw new \RuntimeException('Database transaction failed while saving employee schedules.');
+                        }
+                    } catch (\Throwable $e) {
+                        $db->transRollback();
+                        $db->resetTransStatus();
+                        throw $e;
+                    } finally {
+                        $db->transException(false);
+                    }
+                }
             }
+        } finally {
+            // Reopen the session before flashdata is set for the redirect.
+            $session->start();
         }
 
         return redirect()->to(base_url('employee/generate_schedule'))->with('success', 'data <strong>saved</strong> successfully');

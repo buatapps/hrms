@@ -53,12 +53,6 @@
                         <tbody>
                             <?php $no = 1; ?>
                             <?php foreach ($employee as $row): ?>
-                                <?php
-                                $db = db_connect();
-                                $sql = "SELECT month(date) as months, date FROM employee_schedule WHERE employee_id = " . $row->id . " AND deleted_at IS NULL GROUP BY MONTH(date)";
-                                $query = $db->query($sql)->getResultObject();
-
-                                ?>
                                 <tr>
                                     <td><?= $no++; ?></td>
                                     <td><?= $row->name; ?></td>
@@ -69,9 +63,7 @@
                                     <td><?= $row->plant; ?></td>
                                     <td><?= $row->employee_group; ?></td>
                                     <td>
-                                        <?php foreach ($query as $row2) {
-                                            echo date('M', strtotime($row2->date)) . ',<br>';
-                                        } ?>
+                                        <?= $scheduleMonths[$row->id] ?? '' ?>
                                     </td>
                                     <td class="text-center">
                                         <a href="<?= base_url('employee/schedule_add/' . $row->id); ?>" class="btn btn-success">Schedule</a>
