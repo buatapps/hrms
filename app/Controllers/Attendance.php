@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Controllers\BaseController;
+use App\Libraries\AttendanceDownloader;
 use App\Models\EmployeeModel;
 use CodeIgniter\HTTP\ResponseInterface;
 use CodeIgniter\I18n\Time;
@@ -114,7 +115,6 @@ class Attendance extends BaseController
 
     public function download_all()
     {
-        error_reporting(0);
         set_time_limit(0);
 
         // Release the session lock so other tabs of the same user are not
@@ -123,17 +123,19 @@ class Attendance extends BaseController
         $session->close();
 
         $machines = $this->AttendanceMachineModel->findAll();
+        $downloader = new AttendanceDownloader();
 
         $success = [];
         $failed = [];
 
         foreach ($machines as $machine) {
-            $result = $this->processDownloadMachine($machine);
+            $result = $downloader->downloadMachine($machine);
+            $label = ($machine->name ?? $machine->ip) . ' - ' . $result['message'];
 
-            if (str_contains($result, 'Success')) {
-                $success[] = ($machine->name ?? $machine->ip) . ' - ' . $result;
+            if ($result['success']) {
+                $success[] = $label;
             } else {
-                $failed[] = ($machine->name ?? $machine->ip) . ' - ' . $result;
+                $failed[] = $label;
             }
         }
 
@@ -161,155 +163,31 @@ class Attendance extends BaseController
 
     public function download_log()
     {
-        error_reporting(0);
         set_time_limit(0);
 
-        // Release the session lock during the long machine download loop.
+        // Release the session lock during the machine download.
         $session = session();
         $session->close();
 
         $attendance_machine_id = $this->request->getVar('attendance_machine_id');
         $attendance_machine = $this->AttendanceMachineModel->where('id', $attendance_machine_id)->first();
-        $ip = $attendance_machine->ip;
-        $key = $attendance_machine->key;
 
-        $Connect = fsockopen($ip, "80", $errno, $errstr, 1);
-
-        if ($Connect) {
-            $soap_request = "<GetAttLog><ArgComKey xsi:type=\"xsd:integer\">" . $key . "</ArgComKey><Arg><PIN xsi:type=\"xsd:integer\">All</PIN></Arg></GetAttLog>";
-            $newLine = "\r\n";
-            fputs($Connect, "POST /iWsService HTTP/1.0" . $newLine);
-            fputs($Connect, "Content-Type: text/xml" . $newLine);
-            fputs($Connect, "Content-Length: " . strlen($soap_request) . $newLine . $newLine);
-            fputs($Connect, $soap_request . $newLine);
-            $buffer = "";
-            while ($Response = fgets($Connect, 2048)) {
-                $buffer = $buffer . $Response;
-            }
+        if ($attendance_machine) {
+            $result = (new AttendanceDownloader())->downloadMachine($attendance_machine);
         } else {
-            $session->start();
-
-            return redirect()->to(base_url('attendance/download/' . $attendance_machine_id))->with('danger', 'data <strong>Failed!</strong> Machine not connected, check network device');
+            $result = ['success' => false];
         }
 
-        $buffer = $this->ParseData($buffer, "<GetAttLogResponse>", "</GetAttLogResponse>");
-        $buffer = explode("\r\n", $buffer);
-
-        for ($a = 0; $a < count($buffer); $a++) {
-            $data = $this->ParseData($buffer[$a], "<Row>", "</Row>");
-            $PIN = $this->ParseData($data, "<PIN>", "</PIN>");
-            $DateTime = $this->ParseData($data, "<DateTime>", "</DateTime>");
-            $Verified = $this->ParseData($data, "<Verified>", "</Verified>");
-            $Status = $this->ParseData($data, "<Status>", "</Status>");
-
-            $checkData = $this->AttendanceModel->checkData($attendance_machine_id, $PIN, $DateTime, $Verified, $Status);
-
-            if ($checkData == 0) {
-                $days = explode(' ', $DateTime);
-
-                $this->AttendanceModel->save([
-                    'attendance_machine_id' => $attendance_machine_id,
-                    'pin'                   => $PIN,
-                    'datetime'              => $DateTime,
-                    'date'                  => $days[0],
-                    'time'                  => $days[1],
-                    'verified'              => $Verified,
-                    'status'                => $Status
-                ]);
-
-
-                // employee is late
-                $checkAttendance = $this->AttendanceModel->checkAttendance($PIN, $days[0]);
-                if ($checkAttendance != 0) {
-                    $day = date('l', strtotime($DateTime));
-                    $schedule = $this->EmployeeScheduleModel->employeeSchedule($PIN, $days[0], $day);
-
-                    if ($schedule->getNumRows() != 0) {
-                        $sch = $schedule->getResultObject();
-                        if ($sch[0]->entry_time < $days[1]) {
-                            $checkEmployeeLate = $this->AttendanceModel->checkEmployeeLate($PIN, $days[0]);
-                            if ($checkEmployeeLate == 0) {
-                                $this->EmployeeLateModel->save([
-                                    'employee_pin'  => $PIN,
-                                    'date'          => $days[0],
-                                    'entry_time'    => $sch[0]->entry_time,
-                                    'late_hour'     => $days[1]
-                                ]);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
+        // Reopen session before using flashdata.
         $session->start();
 
-        return redirect()->to(base_url('attendance/download/' . $attendance_machine_id))->with('success', 'data <strong>Download</strong> successfully');
-    }
-
-    private function processDownloadMachine($attendance_machine)
-    {
-        $ip = $attendance_machine->ip;
-        $key = $attendance_machine->key;
-        $attendance_machine_id = $attendance_machine->id;
-
-        $Connect = fsockopen($ip, "80", $errno, $errstr, 1);
-
-        if (!$Connect) {
-            return 'Connection failed';
+        if ($result['success']) {
+            return redirect()->to(base_url('attendance/download/' . $attendance_machine_id))
+                ->with('success', 'data <strong>Download</strong> successfully');
         }
 
-        $soap_request = "<GetAttLog><ArgComKey xsi:type=\"xsd:integer\">" . $key . "</ArgComKey><Arg><PIN xsi:type=\"xsd:integer\">All</PIN></Arg></GetAttLog>";
-        $newLine = "\r\n";
-
-        fputs($Connect, "POST /iWsService HTTP/1.0" . $newLine);
-        fputs($Connect, "Content-Type: text/xml" . $newLine);
-        fputs($Connect, "Content-Length: " . strlen($soap_request) . $newLine . $newLine);
-        fputs($Connect, $soap_request . $newLine);
-
-        $buffer = "";
-        while ($Response = fgets($Connect, 2048)) {
-            $buffer .= $Response;
-        }
-
-        if (empty($buffer)) {
-            return 'Empty response';
-        }
-
-        $buffer = $this->parseData($buffer, "<GetAttLogResponse>", "</GetAttLogResponse>");
-        $buffer = explode("\r\n", $buffer);
-
-        $inserted = 0;
-
-        foreach ($buffer as $row) {
-            $data = $this->parseData($row, "<Row>", "</Row>");
-            $PIN = $this->parseData($data, "<PIN>", "</PIN>");
-            $DateTime = $this->parseData($data, "<DateTime>", "</DateTime>");
-            $Verified = $this->parseData($data, "<Verified>", "</Verified>");
-            $Status = $this->parseData($data, "<Status>", "</Status>");
-
-            if (!$PIN || !$DateTime) continue;
-
-            $checkData = $this->AttendanceModel->checkData($attendance_machine_id, $PIN, $DateTime, $Verified, $Status);
-
-            if ($checkData == 0) {
-                $days = explode(' ', $DateTime);
-
-                $this->AttendanceModel->save([
-                    'attendance_machine_id' => $attendance_machine_id,
-                    'pin' => $PIN,
-                    'datetime' => $DateTime,
-                    'date' => $days[0],
-                    'time' => $days[1],
-                    'verified' => $Verified,
-                    'status' => $Status
-                ]);
-
-                $inserted++;
-            }
-        }
-
-        return "Success ($inserted data)";
+        return redirect()->to(base_url('attendance/download/' . $attendance_machine_id))
+            ->with('danger', 'data <strong>Failed!</strong> Machine not connected, check network device');
     }
 
     public function form_absent($id)
